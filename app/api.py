@@ -1,6 +1,7 @@
 import io
 import logging
 import time
+import wave
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -154,14 +155,39 @@ async def synthesize_openai(req: OpenAITTSRequest, request: Request):
 
         duration = time.time() - start
         _synthesis_latency.labels(voice=speaker).observe(duration)
-        _audio_size_bytes.labels(voice=speaker).observe(len(wav_data))
 
-        # OpenAI API возвращает audio/wav по умолчанию
+        # Respect response_format: mp3 / pcm are real OpenAI contract formats; anything else → WAV.
+        with wave.open(io.BytesIO(wav_data), "rb") as w:
+            frames = w.readframes(w.getnframes())
+            rate = w.getframerate()
+
+        if req.response_format == "mp3":
+            audio_segment = AudioSegment(frames, sample_width=2, channels=1, frame_rate=rate)
+            mp3_data = io.BytesIO()
+            audio_segment.export(mp3_data, format="mp3", bitrate="192k")
+            mp3_data.seek(0)
+            audio_bytes = mp3_data.read()
+            media_type = "audio/mpeg"
+            filename = "tts.mp3"
+        elif req.response_format == "pcm":
+            # Raw int16 mono samples, no container. The rate is reported via
+            # Content-Type so OpenAI-compatible streaming clients open their
+            # device at the endpoint's actual rate.
+            audio_bytes = frames
+            media_type = f"audio/pcm; rate={rate}"
+            filename = "tts.pcm"
+        else:
+            audio_bytes = wav_data
+            media_type = "audio/wav"
+            filename = "tts.wav"
+
+        _audio_size_bytes.labels(voice=speaker).observe(len(audio_bytes))
+
         return Response(
-            content=wav_data,
-            media_type="audio/wav",
+            content=audio_bytes,
+            media_type=media_type,
             headers={
-                "Content-Disposition": 'attachment; filename="tts.wav"',
+                "Content-Disposition": f'attachment; filename="{filename}"',
             },
         )
 
