@@ -1,15 +1,52 @@
 # Silero TTS API
 
 REST-сервис синтеза русской речи. Silero v5.5 + автостресс + GPU/CPU.
+Пайплайн-совместимый CLI + интеграция с HyperFrames для генерации видео.
 
 ## ⚡ Быстрый старт
 
+### Способ 1: CLI (рекомендуется)
+
 ```bash
-# Локально (порт 8001 по умолчанию)
+# Проверка
+python3 tts.py health
+
+# Голоса
+python3 tts.py voices
+
+# Синтез в файл
+python3 tts.py speak "Привет, мир!" --voice xenia --output hello.wav
+
+# Гиперфреймс: аудио для видео + HTML-сниппет
+python3 tts.py hyperframes "Текст озвучки" --voice xenia -o narration.wav
+```
+
+### Способ 2: HTTP API
+
+```bash
+# OpenAI-совместимый
+curl -X POST http://localhost:8001/v1/audio/speech \
+  -H "Content-Type: application/json" \
+  -d '{"model":"tts-1","input":"Привет, мир!","voice":"xenia","response_format":"wav"}' \
+  --output hello.wav
+
+# Нативный Silero
+curl -X POST http://localhost:8001/v1/tts \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Привет, мир!","speaker":"xenia"}' \
+  --output hello.wav
+```
+
+### Способ 3: Запуск сервера
+
+```bash
+# Локально (порт 8001)
 pip install -e .
 cp .env.example .env
-uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
+python3 run.py
 ```
+
+```bash
 # Docker GPU
 docker compose up --build -d
 
@@ -104,9 +141,10 @@ curl -X POST http://localhost:8001/v1/tts-stream \
 ## 📁 Структура
 
 ```
+tts.py              ← CLI-инструмент (speak, pipe, hyperframes, health, voices)
 app/
   main.py        — FastAPI + lifespan + CORS + metrics endpoint
-  api.py         — Роуты /v1/tts, /tts-stream, /voices, /health
+  api.py         — Роуты /v1/tts, /tts-stream, /voices, /health, /v1/audio/speech
   engine.py      — Загрузка моделей (GPU/CPU)
   pipeline.py    — Синтез (async + executor)
   validators.py  — Валидация текста/голоса (изолирована)
@@ -115,4 +153,52 @@ app/
 tests/
   test_validation.py  — 16 тестов валидации
   test_api.py         — Тесты API (mock)
+```
+
+## 🎬 Интеграция с HyperFrames
+
+```bash
+# 1. Сгенерировать аудио и HTML-сниппет
+python3 tts.py hyperframes "Добро пожаловать в HyperFrames — пиши HTML, получай видео" \
+  --voice xenia -o narration.wav
+
+# Вывод:
+# ✅ Аудио: narration.wav (84.2 KB, 5.12 сек)
+# 
+# ─── HTML-сниппет для HyperFrames ───
+#   <audio id="narration"
+#          data-start="0"
+#          data-duration="5.1"
+#          data-track-index="0"
+#          data-volume="1.0"
+#          src="narration.wav">
+#   </audio>
+```
+
+Вставить сниппет в `index.html` композиции и отрендерить:
+
+```bash
+npx hyperframes preview   # предпросмотр
+npx hyperframes render --output demo.mp4  # рендер
+```
+
+## 🔄 Пайплайны
+
+```bash
+# Конвейер: stdin → TTS → stdout
+echo "Текст для озвучки" | python3 tts.py pipe --voice aidar > output.wav
+
+# JSON-вывод для API-интеграций
+python3 tts.py speak "Текст" --json | jq '.audio_base64' | base64 -d > output.wav
+
+# Пакетная обработка (Python)
+python3 -c "
+import subprocess, json, base64
+sentences = ['Фраза 1.', 'Фраза 2.', 'Фраза 3.']
+for i, s in enumerate(sentences):
+    r = subprocess.run(['python3', 'tts.py', 'speak', s, '--voice', 'xenia', '--json'], capture_output=True, text=True)
+    data = json.loads(r.stdout)
+    with open(f'chunk_{i:03d}.wav', 'wb') as f:
+        f.write(base64.b64decode(data['audio_base64']))
+"
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Запуск Silero TTS сервиса фиксированного порта (8001)"""
+"""Запуск Silero TTS сервиса"""
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -9,6 +9,7 @@ import uvicorn
 
 app = create_app()
 
-if __name__ == "__main__":
-    print("Запуск Silero TTS API на http://0.0.0.0:8001")
-    uvicorn.run(app, host="0.0.0.0", port=8001, log_level="info")
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 8000))
+    print(f'Запуск Silero TTS API на порту {port}')
+    uvicorn.run(app, host='0.0.0.0', port=port, log_level='info')
